@@ -8,11 +8,15 @@ from core.latent_upscaler import UpscalerManager, LatentUpscaler
 from core.image_utils import ImageUtils
 
 class ProgressiveUpscalePipeline:
-    def __init__(self, pipe: StableDiffusionPipeline):
+    def __init__(self, pipe: StableDiffusionPipeline, seed: int = None):
         self.pipe = pipe
         self.device = pipe.device
         self.dtype = pipe.unet.dtype
         self.upscaler_cache = {}
+
+        # Setup seed
+        if seed:
+            torch.manual_seed(seed)
 
     def _get_upscaler(self, factor: float) -> LatentUpscaler:
         if factor not in self.upscaler_cache:
@@ -29,35 +33,6 @@ class ProgressiveUpscalePipeline:
             sigma = scheduler.sigmas[int(i)] 
             print(f"{i:<6} | {t:<10.1f} | {sigma:<10.4f}")
 
-    @staticmethod
-    def match_latent_color(latent_source, latent_target):
-        """
-        Normalizes latent_target to match the color/brightness range of latent_source.
-        Safely handles float16 to prevent exploding latents (NaN/Inf).
-        """
-        # 1. Save original dtype so we can return it at the end
-        orig_dtype = latent_target.dtype
-        
-        # 2. Cast to float32 to prevent overflow during mean/std calculation!
-        source_f32 = latent_source.to(torch.float32)
-        target_f32 = latent_target.to(torch.float32)
-        
-        # 3. Get statistics (in safe 32-bit precision)
-        mean_source = source_f32.mean(dim=[2, 3], keepdim=True)
-        std_source = source_f32.std(dim=[2, 3], keepdim=True)
-        
-        mean_target = target_f32.mean(dim=[2, 3], keepdim=True)
-        std_target = target_f32.std(dim=[2, 3], keepdim=True)
-        
-        # 4. Normalize the target latent
-        target_normalized = (target_f32 - mean_target) / (std_target + 1e-5)
-        
-        # 5. Scale and shift
-        latent_matched = (target_normalized * std_source) + mean_source
-        
-        # 6. Cast back to the original dtype (float16)
-        return latent_matched.to(orig_dtype)
-
 
     @torch.no_grad()
     def generate(
@@ -67,19 +42,39 @@ class ProgressiveUpscalePipeline:
         target_res: tuple[int, int], 
         num_inference_steps: int,
         guidance_scale: float,
-        upscale_factor: float,
-        upscale_start_step: int, 
-        noise_amount: float,
-        seed: int = None,
+        upscale_factor: float = None,
+        upscale_start_step: int = None, 
+        noise_amount: float = None,
         clip_skip: int = 0,
-        save_intermediates: bool = False
+        save_intermediates: bool = False,
+        return_metadata: bool = False
     ):
+        """
+        Generates an image using the progressive upscale pipeline. If not enough arguments are passed falls back to plain generation.
+        Returns image or (image, metadata) tuple depending on return_metadata flag
+        """
         import config
 
         if clip_skip > 1:
             clip_layers = self.pipe.text_encoder.text_model.encoder.layers
             self.pipe.text_encoder.text_model.encoder.layers = clip_layers[:-clip_skip]
-        
+
+        if not (upscale_factor and upscale_start_step and noise_amount):
+            image_and_data = self._plain_generate(prompt, negative_prompt, target_res, num_inference_steps, guidance_scale)
+            if return_metadata:
+                return image_and_data
+            return image_and_data[0]
+
+        metadata = {'prompt': prompt,
+                    'negative_prompt': negative_prompt, 
+                    'target_res': target_res, 
+                    'num_inference_steps': num_inference_steps,
+                    'guidance_scale': guidance_scale,
+                    'upscale_factor': upscale_factor,
+                    'upscale_start_step': upscale_start_step, 
+                    'noise_amount': noise_amount,
+                    'clip_skip': clip_skip,
+                }
         # Preparations
         init_w, init_h = UpscaleScheduler._calculate_initial_resolution(target_res, getattr(config, "BASE_MODEL_RESOLUTION", 512))
         playbook = UpscaleScheduler.get_schedule(
@@ -91,10 +86,6 @@ class ProgressiveUpscalePipeline:
         )
         custom_timesteps = UpscaleScheduler.generate_timesteps_from_playbook(playbook=playbook, device=self.device)
         
-        # Setup seed
-        if seed:
-            torch.manual_seed(seed)
-
         # Encode Prompts (CFG Setup)
         prompt_embeds, negative_prompt_embeds = self.pipe.encode_prompt(
             prompt, self.device, num_images_per_prompt=1,
@@ -176,19 +167,10 @@ class ProgressiveUpscalePipeline:
                 global_step_idx += 1
                 pbar.update(1)
 
-
-            image = self.pipe.vae.decode(latents / self.pipe.vae.config.scaling_factor, return_dict=False)[0]
-            image = self.pipe.image_processor.postprocess(image, output_type="pil")[0]
-            ImageUtils.save(image, config.OUTPUTS_DIR, {'prompt': prompt,
-                                                        'negative_prompt': negative_prompt, 
-                                                        'target_res': target_res, 
-                                                        'num_inference_steps': num_inference_steps,
-                                                        'guidance_scale': guidance_scale,
-                                                        'upscale_factor': upscale_factor,
-                                                        'upscale_start_step': upscale_start_step, 
-                                                        'noise_amount': noise_amount,
-                                                        'clip_skip': clip_skip,
-                                                    })
+            if save_intermediates:
+                image = self.pipe.vae.decode(latents / vae_scale, return_dict=False)[0]
+                image = self.pipe.image_processor.postprocess(image, output_type="pil")[0]
+                ImageUtils.save(image, config.OUTPUTS_DIR, metadata)
 
 
         pbar.close()
@@ -198,10 +180,82 @@ class ProgressiveUpscalePipeline:
             logging.error("CRITICAL: Latents exploded!")
             # Find where it exploded
             logging.error(f"Latent stats: Mean {latents.mean()}, Max {latents.max()}, Min {latents.min()}")
-        image = self.pipe.vae.decode(latents / self.pipe.vae.config.scaling_factor, return_dict=False)[0]
+        image = self.pipe.vae.decode(latents / vae_scale, return_dict=False)[0]
         image = self.pipe.image_processor.postprocess(image, output_type="pil")[0]
         
         if image.size != target_res:
             image = image.resize(target_res, resample=3) 
 
+        if return_metadata:
+            return (image, metadata)
         return image
+    
+    @torch.no_grad()
+    def _plain_generate(
+        self, 
+        prompt: str, 
+        negative_prompt: str,
+        target_res: tuple[int, int], 
+        num_inference_steps: int,
+        guidance_scale: float,
+    ):
+        prompt_embeds, negative_prompt_embeds = self.pipe.encode_prompt(
+            prompt, self.device, num_images_per_prompt=1,
+            do_classifier_free_guidance=guidance_scale > 1.0,
+            negative_prompt=negative_prompt
+        )
+        encoder_hidden_states = (torch.cat([negative_prompt_embeds, prompt_embeds]) 
+                                 if guidance_scale > 1.0 
+                                 else prompt_embeds)
+
+        
+
+        # Prepare Initial Base Latents
+        self.pipe.scheduler.set_timesteps(num_inference_steps, device=self.device)
+
+        init_h, init_w = target_res
+
+        latents = self.pipe.prepare_latents(
+            1, self.pipe.unet.config.in_channels, init_h, init_w,
+            prompt_embeds.dtype, self.device, generator=None
+        )
+
+        vae_scale = self.pipe.vae.config.scaling_factor
+        
+        # Denoising loop
+        for step in tqdm(range(num_inference_steps), desc="Generating image..."):
+    
+            # Pull the current timestep from our master schedule using our global counter
+            t = self.pipe.scheduler.timesteps[step]
+            
+            # Standard UNet / CFG calculation
+            latent_model_input = torch.cat([latents] * 2) if guidance_scale > 1.0 else latents
+            latent_model_input = self.pipe.scheduler.scale_model_input(latent_model_input, t)
+            
+            with torch.no_grad():
+                noise_pred = self.pipe.unet(latent_model_input, t, encoder_hidden_states=encoder_hidden_states).sample
+                
+            noise_pred_uncond, noise_pred_text = noise_pred.chunk(2)
+            noise_pred = noise_pred_uncond + guidance_scale * (noise_pred_text - noise_pred_uncond)
+            
+            latents = self.pipe.scheduler.step(noise_pred, t, latents, return_dict=False)[0]
+            
+
+
+        logging.info("Decoding latents...")
+        if torch.isnan(latents).any() or torch.isinf(latents).any():
+            logging.error("CRITICAL: Latents exploded!")
+            # Find where it exploded
+            logging.error(f"Latent stats: Mean {latents.mean()}, Max {latents.max()}, Min {latents.min()}")
+        image = self.pipe.vae.decode(latents / vae_scale, return_dict=False)[0]
+        image = self.pipe.image_processor.postprocess(image, output_type="pil")[0]
+        
+        if image.size != target_res:
+            image = image.resize(target_res, resample=3) 
+
+        return (image, {'prompt': prompt,
+                        'negative_prompt': negative_prompt, 
+                        'target_res': target_res, 
+                        'num_inference_steps': num_inference_steps,
+                        'guidance_scale': guidance_scale,
+                    })
