@@ -1,5 +1,31 @@
+from dataclasses import dataclass
+
 import torch
-from diffusers.schedulers.scheduling_euler_discrete import *
+from diffusers import EulerDiscreteScheduler
+from typing import Union, Optional, Tuple
+import logging
+from diffusers.utils.torch_utils import randn_tensor
+from diffusers.utils import BaseOutput
+
+@dataclass
+# Copied from diffusers.schedulers.scheduling_ddpm.DDPMSchedulerOutput with DDPM->EulerDiscrete
+class EulerDiscreteSchedulerOutput(BaseOutput):
+    """
+    Output class for the scheduler's `step` function output.
+
+    Args:
+        prev_sample (`torch.Tensor` of shape `(batch_size, num_channels, height, width)` for images):
+            Computed sample `(x_{t-1})` of previous timestep. `prev_sample` should be used as next model input in the
+            denoising loop.
+        pred_original_sample (`torch.Tensor` of shape `(batch_size, num_channels, height, width)` for images):
+            The predicted denoised sample `(x_{0})` based on the model output from the current timestep.
+            `pred_original_sample` can be used to preview progress or for guidance.
+    """
+
+    prev_sample: torch.Tensor
+    pred_original_sample: Optional[torch.Tensor] = None
+
+
 class CustomEulerSampler(EulerDiscreteScheduler):
     def step(
         self,
@@ -51,7 +77,7 @@ class CustomEulerSampler(EulerDiscreteScheduler):
             )
 
         if not self.is_scale_input_called:
-            logger.warning(
+            logging.warning(
                 "The `scale_model_input` function should be called before `step` to ensure correct denoising. "
                 "See `StableDiffusionPipeline` for a usage example."
             )
@@ -93,8 +119,11 @@ class CustomEulerSampler(EulerDiscreteScheduler):
         # 2. Convert to an ODE derivative
         derivative = (sample - pred_original_sample) / sigma_hat
 
-        dt = self.sigmas[self.step_index + 1] - sigma_hat
-
+        if self.step_index >= len(self.sigmas) - 1:
+            dt = 0.0 - sigma_hat
+        else:
+            dt = self.sigmas[self.step_index + 1] - sigma_hat
+            
         if dt > 0:
             # For jumps up in noise, produce the final, denoised prediction now.
             prev_sample = pred_original_sample

@@ -20,7 +20,7 @@ class UpscaleScheduler():
         return (init_width_aligned, init_height_aligned)
     
     @staticmethod
-    def calculate_upscale_steps(init_res: tuple[int, int], target_res: tuple[int, int], step_ratio: float) -> dict:
+    def calculate_upscale_steps(target_res: tuple[int, int], step_ratio: float, base_res: int = 512) -> dict:
         """
         Returns total upscale factor between target and init res, calculates amount of steps needed to do with set factor 
         for latent upscale and final resolution (possibly overshot because of fixed upscale factor steps)
@@ -28,7 +28,7 @@ class UpscaleScheduler():
         if step_ratio <= 1.0:
             raise ValueError("step_ratio must be greater than 1.0 to upscale.")
             
-        init_w, init_h = init_res
+        init_w, init_h = UpscaleScheduler._calculate_initial_resolution(target_res, base_res)
         target_w, target_h = target_res
         total_factor = max(target_w / init_w, target_h / init_h)
         
@@ -61,8 +61,7 @@ class UpscaleScheduler():
         # Safety Clamps
         upscale_start_step = max(1, min(upscale_start_step, total_steps - 1))
         
-        init_res = UpscaleScheduler._calculate_initial_resolution(target_res, getattr(config, "BASE_MODEL_RESOLUTION", 512))
-        upscale_cycles = UpscaleScheduler.calculate_upscale_steps(init_res, target_res, factor)["upscale_cycles"]
+        upscale_cycles = UpscaleScheduler.calculate_upscale_steps(target_res, factor, getattr(config, "BASE_MODEL_RESOLUTION", 512))["upscale_cycles"]
         
         schedule = []
         

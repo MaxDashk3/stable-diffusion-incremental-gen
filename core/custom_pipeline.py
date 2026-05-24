@@ -8,15 +8,11 @@ from core.latent_upscaler import UpscalerManager, LatentUpscaler
 from core.image_utils import ImageUtils
 
 class ProgressiveUpscalePipeline:
-    def __init__(self, pipe: StableDiffusionPipeline, seed: int = None):
+    def __init__(self, pipe: StableDiffusionPipeline):
         self.pipe = pipe
         self.device = pipe.device
         self.dtype = pipe.unet.dtype
         self.upscaler_cache = {}
-
-        # Setup seed
-        if seed:
-            torch.manual_seed(seed)
 
     def _get_upscaler(self, factor: float) -> LatentUpscaler:
         if factor not in self.upscaler_cache:
@@ -47,7 +43,9 @@ class ProgressiveUpscalePipeline:
         noise_amount: float = None,
         clip_skip: int = 0,
         save_intermediates: bool = False,
-        return_metadata: bool = False
+        return_metadata: bool = False,
+        generator: torch.Generator = None,
+        callback_on_step_end = None
     ):
         """
         Generates an image using the progressive upscale pipeline. If not enough arguments are passed falls back to plain generation.
@@ -60,10 +58,16 @@ class ProgressiveUpscalePipeline:
             self.pipe.text_encoder.text_model.encoder.layers = clip_layers[:-clip_skip]
 
         if not (upscale_factor and upscale_start_step and noise_amount):
-            image_and_data = self._plain_generate(prompt, negative_prompt, target_res, num_inference_steps, guidance_scale)
+            image_and_data = self._plain_generate(prompt, negative_prompt, target_res, num_inference_steps, guidance_scale, generator, callback_on_step_end)
             if return_metadata:
                 return image_and_data
             return image_and_data[0]
+        
+        if generator:
+            seed = generator.initial_seed()
+        else:
+            seed = torch.initial_seed()
+        
 
         metadata = {'prompt': prompt,
                     'negative_prompt': negative_prompt, 
@@ -74,6 +78,7 @@ class ProgressiveUpscalePipeline:
                     'upscale_start_step': upscale_start_step, 
                     'noise_amount': noise_amount,
                     'clip_skip': clip_skip,
+                    'seed': seed
                 }
         # Preparations
         init_w, init_h = UpscaleScheduler._calculate_initial_resolution(target_res, getattr(config, "BASE_MODEL_RESOLUTION", 512))
@@ -104,7 +109,7 @@ class ProgressiveUpscalePipeline:
 
         latents = self.pipe.prepare_latents(
             1, self.pipe.unet.config.in_channels, init_h, init_w,
-            prompt_embeds.dtype, self.device, generator=None
+            prompt_embeds.dtype, self.device, generator=generator
         )
 
         vae_scale = self.pipe.vae.config.scaling_factor
@@ -132,7 +137,7 @@ class ProgressiveUpscalePipeline:
                 latents = latents * vae_scale
 
                 # Adding new noise
-                noise = torch.randn_like(latents, device=self.device, dtype=self.dtype)
+                noise = torch.randn_like(latents, device=self.device, dtype=self.dtype, generator=generator)
 
                 jump_timestep = torch.tensor([custom_timesteps[global_step_idx]], device=self.device)
 
@@ -167,6 +172,10 @@ class ProgressiveUpscalePipeline:
                 global_step_idx += 1
                 pbar.update(1)
 
+                # callback hook
+                if callback_on_step_end is not None:
+                    callback_on_step_end(self.pipe, global_step_idx - 1, t, {})
+
             if save_intermediates:
                 image = self.pipe.vae.decode(latents / vae_scale, return_dict=False)[0]
                 image = self.pipe.image_processor.postprocess(image, output_type="pil")[0]
@@ -198,6 +207,8 @@ class ProgressiveUpscalePipeline:
         target_res: tuple[int, int], 
         num_inference_steps: int,
         guidance_scale: float,
+        generator: torch.Generator = None,
+        callback_on_step_end = None
     ):
         prompt_embeds, negative_prompt_embeds = self.pipe.encode_prompt(
             prompt, self.device, num_images_per_prompt=1,
@@ -213,11 +224,11 @@ class ProgressiveUpscalePipeline:
         # Prepare Initial Base Latents
         self.pipe.scheduler.set_timesteps(num_inference_steps, device=self.device)
 
-        init_h, init_w = target_res
+        init_w, init_h = target_res
 
         latents = self.pipe.prepare_latents(
             1, self.pipe.unet.config.in_channels, init_h, init_w,
-            prompt_embeds.dtype, self.device, generator=None
+            prompt_embeds.dtype, self.device, generator=generator
         )
 
         vae_scale = self.pipe.vae.config.scaling_factor
@@ -240,6 +251,10 @@ class ProgressiveUpscalePipeline:
             
             latents = self.pipe.scheduler.step(noise_pred, t, latents, return_dict=False)[0]
             
+            # callback hook
+            if callback_on_step_end is not None:
+                callback_on_step_end(self.pipe, step, t, {})
+            
 
 
         logging.info("Decoding latents...")
@@ -253,9 +268,15 @@ class ProgressiveUpscalePipeline:
         if image.size != target_res:
             image = image.resize(target_res, resample=3) 
 
+        if generator:
+            seed = generator.initial_seed()
+        else:
+            seed = torch.initial_seed()
+
         return (image, {'prompt': prompt,
                         'negative_prompt': negative_prompt, 
                         'target_res': target_res, 
                         'num_inference_steps': num_inference_steps,
                         'guidance_scale': guidance_scale,
+                        'seed': seed
                     })

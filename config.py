@@ -1,4 +1,3 @@
-# config.py
 import os
 import torch
 from pathlib import Path
@@ -32,11 +31,7 @@ AI_UPSCALER_FILES = {1.25: "latent-upscaler-v2.1_SDv1-x1.25.safetensors",
 
 BASE_MODEL_RESOLUTION = 512  # Базова роздільна здатність моделі, від якої починається апскейл
 
-# logging.basicConfig(
-#     level=logging.INFO,
-#     format="%(asctime)s [%(levelname)s] %(message)s",
-#     datefmt="%H:%M:%S"
-# )
+LOG_LEVEL = logging.WARNING
 
 logging.info(f"Checkpoint models folder: {CHECKPOINT_MODELS_DIR}")
 logging.info(f"VAE models folder: {VAE_MODELS_DIR}")
