@@ -1,0 +1,33 @@
+from core.model_manager import ModelManager
+import logging
+from core.custom_pipeline import ProgressiveUpscalePipeline
+
+# 1. Setup logging so you can see your custom phases and the tqdm progress bar
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%H:%M:%S")
+
+print("🚀 Loading base pipeline...")
+# Replace with an actual model file you have in your CHECKPOINT_MODELS_DIR
+
+base_pipe = ModelManager.get_pipeline(
+    model_file="counterfeitV30_v30.safetensors", 
+    sampler_name="CustomEuler",
+    vae_file="vae-ft-mse-840000-ema-pruned.ckpt"
+)
+
+print("✨ Initializing Progressive Upscaler...")
+runner = ProgressiveUpscalePipeline(base_pipe)
+
+print("🎨 Running the Sawtooth Generation...")
+final_image = runner.generate(
+    prompt="Cinematic wide shot of cyberpunk megacity at night. Towering skyscrapers, giant animated holograms, glowing neon signs. Rain-slicked streets reflecting pink and cyan lights. Flying futuristic cars on multi-layered aerial highways. Dense crowd in techwear walking through misty alleyways, steam from vents. Photorealistic, ultra-detailed, 8k resolution, Unreal Engine 5 render, cyberpunk aesthetic",
+    negative_prompt="blurry, (low quality, worst quality)++, deformed, artifacts",
+    target_res=(1024, 1536),      # The final high-res target
+    # target_res=(512, 512),
+    num_inference_steps=50,
+    upscale_factor=1.25,
+    upscale_start_step=15,
+    noise_amount=0.4,
+    guidance_scale=8,
+    seed=42
+    # clip_skip = 2,
+)
