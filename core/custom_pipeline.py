@@ -7,6 +7,7 @@ from diffusers import StableDiffusionPipeline
 from core.upscale_scheduler import UpscaleScheduler
 from core.latent_upscaler import UpscalerManager, LatentUpscaler
 from core.image_utils import ImageUtils
+from compel import Compel
 
 class ProgressiveUpscalePipeline:
     def __init__(self, pipe: StableDiffusionPipeline):
@@ -120,17 +121,13 @@ class ProgressiveUpscalePipeline:
         )
         custom_timesteps = UpscaleScheduler.generate_timesteps_from_playbook(playbook=playbook, device=self.device)
         
+        compel = Compel(tokenizer=self.pipe.tokenizer, text_encoder=self.pipe.text_encoder)
         # Encode Prompts (CFG Setup)
-        prompt_embeds, negative_prompt_embeds = self.pipe.encode_prompt(
-            prompt, self.device, num_images_per_prompt=1,
-            do_classifier_free_guidance=guidance_scale > 1.0,
-            negative_prompt=negative_prompt
-        )
-        encoder_hidden_states = (torch.cat([negative_prompt_embeds, prompt_embeds]) 
-                                 if guidance_scale > 1.0 
-                                 else prompt_embeds)
+        cond_embeds = compel(prompt)
+        uncond_embeds = compel(negative_prompt)
+        [cond_embeds, uncond_embeds] = compel.pad_conditioning_tensors_to_same_length([cond_embeds, uncond_embeds])
 
-        
+        encoder_hidden_states = torch.cat([uncond_embeds, cond_embeds], dim=0)
 
         # Prepare Initial Base Latents
         self.pipe.scheduler.set_timesteps(device=self.device, timesteps=custom_timesteps)
@@ -138,7 +135,7 @@ class ProgressiveUpscalePipeline:
 
         latents = self.pipe.prepare_latents(
             1, self.pipe.unet.config.in_channels, init_h, init_w,
-            prompt_embeds.dtype, self.device, generator=generator
+            self.dtype, self.device, generator=generator
         )
 
         vae_scale = self.pipe.vae.config.scaling_factor
@@ -256,14 +253,13 @@ class ProgressiveUpscalePipeline:
         generator: torch.Generator = None,
         callback_on_step_end = None
     ):
-        prompt_embeds, negative_prompt_embeds = self.pipe.encode_prompt(
-            prompt, self.device, num_images_per_prompt=1,
-            do_classifier_free_guidance=guidance_scale > 1.0,
-            negative_prompt=negative_prompt
-        )
-        encoder_hidden_states = (torch.cat([negative_prompt_embeds, prompt_embeds]) 
-                                 if guidance_scale > 1.0 
-                                 else prompt_embeds)
+        compel = Compel(tokenizer=self.pipe.tokenizer, text_encoder=self.pipe.text_encoder)
+        # Encode Prompts (CFG Setup)
+        cond_embeds = compel(prompt)
+        uncond_embeds = compel(negative_prompt)
+        [cond_embeds, uncond_embeds] = compel.pad_conditioning_tensors_to_same_length([cond_embeds, uncond_embeds])
+
+        encoder_hidden_states = torch.cat([uncond_embeds, cond_embeds], dim=0)
 
         
 
@@ -274,7 +270,7 @@ class ProgressiveUpscalePipeline:
 
         latents = self.pipe.prepare_latents(
             1, self.pipe.unet.config.in_channels, init_h, init_w,
-            prompt_embeds.dtype, self.device, generator=generator
+            self.dtype, self.device, generator=generator
         )
 
         vae_scale = self.pipe.vae.config.scaling_factor
