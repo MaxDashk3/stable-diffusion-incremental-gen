@@ -146,9 +146,9 @@ if __name__ == "__main__":
     # Generate the metadata playbook
     playbook = UpscaleScheduler.get_schedule(
         target_res=(2048, 2048), 
-        total_steps=50, 
+        total_steps=30, 
         factor=1.5, 
-        upscale_start_step=30, 
+        upscale_start_step=15, 
         noise_amount=0.4
     )
     print("--- METADATA PLAYBOOK ---")
@@ -160,4 +160,4 @@ if __name__ == "__main__":
     
     print("--- MASTER GENERATED TIMESTEPS LIST ---")
     print(f"Total scheduled steps: {len(master_timeline)}")
-    print(master_timeline)
+    print([int(i) for i in master_timeline])

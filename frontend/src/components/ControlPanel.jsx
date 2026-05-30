@@ -17,6 +17,8 @@ export default function ControlPanel({ models, vaes, availableFactors, onGenerat
     const [useRandomSeed, setUseRandomSeed] = useState(true);
     const [upscaleStartStep, setUpscaleStartStep] = useState(1)
     const [upscaleNoise, setUpscaleNoise] = useState(0.35)
+    const [sharpening, setSharpening] = useState(0.02)
+    const [clipSkip, setClipSkip] = useState(0)
 
     const [upscaleCalc, setUpscaleCalc] = useState(null);
     const [upscaleSchedule, setUpscaleSchedule] = useState(null);
@@ -45,7 +47,6 @@ export default function ControlPanel({ models, vaes, availableFactors, onGenerat
             try {
                 const payload = {
                     target_res: [width, height],
-                    step_ratio: Number(selectedFactor),
                     total_steps: steps,
                     factor: Number(selectedFactor),
                     upscale_start_step: upscaleStartStep,
@@ -81,7 +82,7 @@ export default function ControlPanel({ models, vaes, availableFactors, onGenerat
         }, 300);
 
         return () => clearTimeout(timeoutId);
-    }, [width, height, selectedFactor, steps, upscaleStartStep]);
+    }, [width, height, selectedFactor, steps, upscaleStartStep, upscaleNoise]);
 
     const handleGenerateClick = async () => {
         if (!selectedModel) {
@@ -128,9 +129,11 @@ export default function ControlPanel({ models, vaes, availableFactors, onGenerat
                 save_intermediates: saveIntermediates,
                 seed: useRandomSeed ? null : seed,
                 batch: batch,
+                clip_skip: clipSkip,
                 upscale_factor: selectedFactor ? Number(selectedFactor) : null,
-                upscale_start_step: selectedFactor ? upscaleStartStep : null,
+                upscale_start_step: selectedFactor ? Number(upscaleStartStep) : null,
                 noise_amount: selectedFactor ? upscaleNoise : null,
+                sharpening: selectedFactor ? Number(sharpening) : null
 
             };
 
@@ -289,6 +292,16 @@ export default function ControlPanel({ models, vaes, availableFactors, onGenerat
                         disabled={useRandomSeed}
                     />
                 </div>
+            </div>
+            <div className="input-group">
+                <label>CLIP skip: {clipSkip}</label>
+                <input
+                    type="range"
+                    min="0" max="5"
+                    step="1"
+                    value={clipSkip}
+                    onChange={(e) => setClipSkip(Number(e.target.value))}
+                />
             </div>
             <hr />
 
@@ -488,6 +501,15 @@ export default function ControlPanel({ models, vaes, availableFactors, onGenerat
                             min="0.1" max="0.9" step="0.05"
                             value={upscaleNoise}
                             onChange={(e) => setUpscaleNoise(Number(e.target.value))}
+                        />
+                    </div>
+                    <div className="input-group">
+                        <label>Sharpening after latent upscale: {sharpening}</label>
+                        <input
+                            type="range"
+                            min="0" max="0.3" step="0.01"
+                            value={sharpening}
+                            onChange={(e) => setSharpening(Number(e.target.value))}
                         />
                     </div>
                     <div className='input-group'>

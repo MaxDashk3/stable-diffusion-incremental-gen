@@ -4,7 +4,7 @@ from pathlib import Path
 import logging
 
 # Коренева папка проєкту
-BASE_DIR = Path.cwd()
+BASE_DIR = Path(__file__).resolve().parent
 
 # Папки для різних типів моделей
 LATENT_UPSCALERS_DIR = BASE_DIR / "latent_upscalers" # Для мікро-мереж апскейлу City96

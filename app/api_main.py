@@ -39,6 +39,7 @@ class GenerationRequest(BaseModel):
     model_file: str
     sampler_name: Optional[str] = "CustomEuler"
     vae_file: Optional[str] = None
+    sharpening: Optional[float] = 0.02
 
 
 import asyncio
@@ -115,10 +116,14 @@ def run_generation_task(req: GenerationRequest, loop: asyncio.AbstractEventLoop)
                 generator=generator,
                 return_metadata=True,
                 callback_on_step_end=step_callback,
-                save_intermediates=req.save_intermediates
+                save_intermediates=req.save_intermediates,
+                sharpening=req.sharpening
             )
             
             img, metadata = generated_data
+            metadata["model_file"] = req.model_file
+            if req.vae_file:
+                metadata["vae_file"] = req.vae_file
             file_name = ImageUtils.save(img, config.OUTPUTS_DIR, metadata)
             file_url = f"http://127.0.0.1:8000/outputs/{file_name}"
             
@@ -196,7 +201,6 @@ async def get_metadata(filename: str):
 
 class SchedulePreviewRequest(BaseModel):
     target_res: Tuple[int, int]
-    step_ratio: float
     total_steps: int
     factor: float
     upscale_start_step: int
@@ -213,7 +217,7 @@ async def get_upscale_info(req: SchedulePreviewRequest):
     try:
         calc_data = UpscaleScheduler.calculate_upscale_steps(
             target_res=req.target_res, 
-            step_ratio=req.step_ratio
+            step_ratio=req.factor
         )
         
         schedule_data = UpscaleScheduler.get_schedule(
