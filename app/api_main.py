@@ -32,7 +32,7 @@ class GenerationRequest(BaseModel):
     upscale_factor: Optional[float] = None
     upscale_start_step: Optional[int] = None
     noise_amount: Optional[float] = None
-    clip_skip: Optional[int] = 0
+    clip_skip: Optional[int] = 1
     save_intermediates: Optional[bool] = False
     seed: Optional[int] = None
     batch: Optional[int] = 1

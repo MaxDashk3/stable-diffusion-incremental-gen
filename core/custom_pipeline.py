@@ -88,6 +88,9 @@ class ProgressiveUpscalePipeline:
 
         if not (upscale_factor and upscale_start_step and noise_amount):
             image_and_data = self._plain_generate(prompt, negative_prompt, target_res, num_inference_steps, guidance_scale, clip_skip, generator, callback_on_step_end)
+            # returning pipeline's clip skip back to normal for future generations
+            if clip_skip > 1:
+                self.pipe.text_encoder.text_model.encoder.layers = clip_layers
             if return_metadata:
                 return image_and_data
             return image_and_data[0]
@@ -155,7 +158,7 @@ class ProgressiveUpscalePipeline:
                 # Removing UNet scaling
                 latents = latents / vae_scale
 
-                # # adding some noise pre-upscale
+                # adding some noise pre-upscale
                 # noise = torch.randn_like(latents, device=self.device, dtype=self.dtype, generator=generator)
                 # jump_timestep = torch.tensor([custom_timesteps[global_step_idx]], device=self.device)
                 # latents = self.pipe.scheduler.add_noise(
@@ -165,12 +168,20 @@ class ProgressiveUpscalePipeline:
 
                 # )                
                 # Upscaling
+
                 upscaler = self._get_upscaler(factor=upscale_factor)
                 latents = upscaler(latents)
 
+                
                 # sharpening the image
                 if sharpening:
                     latents = self.sharpen_latent(latents, sharpening)
+
+
+                if save_intermediates and config.SAVE_DETAILED_INTERMEDIATE_DATA:
+                    image = self.pipe.vae.decode(latents, return_dict=False)[0]
+                    image = self.pipe.image_processor.postprocess(image, output_type="pil")[0]
+                    ImageUtils.save(image, config.OUTPUTS_DIR, metadata)
 
                 # Returning UNet scaling
                 latents = latents * vae_scale

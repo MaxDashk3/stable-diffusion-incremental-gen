@@ -18,7 +18,7 @@ export default function ControlPanel({ models, vaes, availableFactors, onGenerat
     const [upscaleStartStep, setUpscaleStartStep] = useState(1)
     const [upscaleNoise, setUpscaleNoise] = useState(0.35)
     const [sharpening, setSharpening] = useState(0.02)
-    const [clipSkip, setClipSkip] = useState(0)
+    const [clipSkip, setClipSkip] = useState(1)
 
     const [upscaleCalc, setUpscaleCalc] = useState(null);
     const [upscaleSchedule, setUpscaleSchedule] = useState(null);
@@ -297,7 +297,7 @@ export default function ControlPanel({ models, vaes, availableFactors, onGenerat
                 <label>CLIP skip: {clipSkip}</label>
                 <input
                     type="range"
-                    min="0" max="5"
+                    min="1" max="5"
                     step="1"
                     value={clipSkip}
                     onChange={(e) => setClipSkip(Number(e.target.value))}

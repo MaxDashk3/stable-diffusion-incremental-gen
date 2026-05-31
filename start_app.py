@@ -22,7 +22,7 @@ def main():
     
     backend_process = subprocess.Popen(backend_cmd, cwd=BACKEND_DIR, env=backend_env)
 
-    time.sleep(5)
+    time.sleep(10)
 
     print("Booting React (Frontend)...")
     frontend_process = subprocess.Popen(["npm", "run", "dev"], cwd=FRONTEND_DIR, shell=True)

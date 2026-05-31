@@ -33,6 +33,8 @@ BASE_MODEL_RESOLUTION = 512  # Базова роздільна здатніст�
 
 LOG_LEVEL = logging.WARNING
 
+SAVE_DETAILED_INTERMEDIATE_DATA = True # зберігає більшу кількість проміжних зображень. тепер зберігаються зображнння до і після апскейлу
+
 logging.info(f"Checkpoint models folder: {CHECKPOINT_MODELS_DIR}")
 logging.info(f"VAE models folder: {VAE_MODELS_DIR}")
 logging.info(f"AI upscalers folder: {LATENT_UPSCALERS_DIR}")
